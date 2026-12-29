@@ -1,0 +1,23 @@
+{
+  "_comment": "Mẫu cấu trúc image-pool.json gửi TV3 sau khi TV2 upload 150-300 ảnh lên Cloudinary theo từng slug danh mục.",
+  "ao-thun": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/ao-thun/01.webp",
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/ao-thun/02.webp"
+  ],
+  "quan-jeans": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/quan-jeans/01.webp",
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/quan-jeans/02.webp"
+  ],
+  "ao-khoac-jean": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/ao-khoac-jean/01.webp"
+  ],
+  "giay-sneaker": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/giay-sneaker/01.webp"
+  ],
+  "tui-deo-cheo": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/tui-deo-cheo/01.webp"
+  ],
+  "denim-patchwork": [
+    "https://res.cloudinary.com/<cloud_name>/image/upload/v1/reloop/catalog/denim-patchwork/01.webp"
+  ]
+}

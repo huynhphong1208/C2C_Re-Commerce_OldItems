@@ -2,8 +2,101 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  background-color: #f7f3ea;
-  color: #1f2933;
+@layer base {
+  :root {
+    --background: 42 40% 94%;         /* #F7F3EA */
+    --foreground: 210 24% 16%;        /* #1F2933 */
+
+    --card: 0 0% 100%;                /* #FFFFFF */
+    --card-foreground: 210 24% 16%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 210 24% 16%;
+
+    --primary: 152 39% 30%;           /* #2F6B4F */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 40 28% 90%;          /* #EFEAE0 */
+    --secondary-foreground: 210 24% 16%;
+
+    --muted: 40 28% 90%;
+    --muted-foreground: 209 14% 37%;  /* #52606D */
+
+    --accent: 146 39% 93%;            /* #E6F4EC */
+    --accent-foreground: 148 56% 27%;
+
+    --destructive: 0 65% 55%;         /* #D64545 */
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 40 20% 84%;             /* #E1DBCF */
+    --input: 40 18% 80%;
+    --ring: 152 39% 30%;
+
+    --radius: 0.75rem;                /* 12px */
+
+    --chart-1: 152 39% 30%;
+    --chart-2: 24 72% 56%;
+    --chart-3: 211 61% 43%;
+    --chart-4: 43 74% 66%;
+    --chart-5: 0 65% 55%;
+
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 210 24% 16%;
+    --sidebar-primary: 152 39% 30%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 40 28% 90%;
+    --sidebar-accent-foreground: 210 24% 16%;
+    --sidebar-border: 40 20% 84%;
+    --sidebar-ring: 152 39% 30%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(47, 107, 79, 0.16);
+    color: #1F2933;
+  }
+
+  :focus-visible {
+    outline: 2px solid #2F6B4F;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
+@layer utilities {
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .tabular-price {
+    font-variant-numeric: tabular-nums;
+  }
+}
