@@ -1,0 +1,152 @@
+enum VoucherType {
+  PERCENT
+  FIXED
+  FREESHIP
+}
+
+enum VoucherScope {
+  PLATFORM
+  SHOP
+}
+
+enum CampaignType {
+  LANDING
+  FLASH_SALE
+}
+
+enum ReferralStatus {
+  REGISTERED
+  CONVERTED
+  REJECTED
+}
+
+model Campaign {
+  id          Int          @id @default(autoincrement())
+  name        String
+  slug        String       @unique
+  type        CampaignType
+  utmSource   String
+  utmMedium   String
+  utmCampaign String
+  heroTitle   String
+  heroImage   String?
+  content     String?
+  startsAt    DateTime
+  endsAt      DateTime
+  isActive    Boolean      @default(true)
+  vouchers    Voucher[]
+}
+
+model Voucher {
+  id           Int            @id @default(autoincrement())
+  code         String         @unique
+  name         String
+  type         VoucherType
+  scope        VoucherScope   @default(PLATFORM)
+  sellerId     Int?
+  value        Int // % (PERCENT) hoặc VND
+  maxDiscount  Int?
+  minOrder     Int            @default(0)
+  usageLimit   Int
+  usedCount    Int            @default(0)
+  perUserLimit Int            @default(1)
+  startsAt     DateTime
+  endsAt       DateTime
+  isActive     Boolean        @default(true)
+  campaignId   Int?
+  campaign     Campaign?      @relation(fields: [campaignId], references: [id])
+  createdAt    DateTime       @default(now())
+  usages       VoucherUsage[]
+}
+
+model VoucherUsage {
+  id        Int      @id @default(autoincrement())
+  voucherId Int
+  voucher   Voucher  @relation(fields: [voucherId], references: [id])
+  userId    Int
+  paymentId Int
+  discount  Int
+  createdAt DateTime @default(now())
+
+  @@index([voucherId, userId])
+}
+
+model Referral {
+  id         Int            @id @default(autoincrement())
+  referrerId Int
+  refereeId  Int            @unique
+  status     ReferralStatus @default(REGISTERED)
+  rewardedAt DateTime?
+  createdAt  DateTime       @default(now())
+}
+
+model ReferralClick {
+  id          Int      @id @default(autoincrement())
+  referrerId  Int
+  ipHash      String
+  userAgent   String?
+  fingerprint String?
+  createdAt   DateTime @default(now())
+
+  @@index([referrerId, createdAt])
+}
+
+model GreenPointTxn {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String // PURCHASE | SALE | REVIEW_PHOTO | REFERRAL | RECYCLE_CHECKIN | REDEEM
+  points    Int // âm khi đổi voucher
+  refType   String?
+  refId     String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Event {
+  id          BigInt   @id @default(autoincrement())
+  sessionId   String
+  userId      Int?
+  name        String
+  listingId   Int?
+  orderId     Int?
+  pageUrl     String
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  deviceType  String // mobile | desktop | tablet
+  value       Int?
+  props       Json?
+  ipHash      String?
+  createdAt   DateTime @default(now())
+
+  @@index([name, createdAt])
+  @@index([utmSource, createdAt])
+  @@index([sessionId])
+}
+
+model BlogPost {
+  id              Int       @id @default(autoincrement())
+  slug            String    @unique
+  title           String
+  excerpt         String
+  content         String
+  coverImage      String?
+  tags            String[]
+  metaTitle       String?
+  metaDescription String?
+  viewCount       Int       @default(0)
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+}
+
+model EmailLog {
+  id        Int      @id @default(autoincrement())
+  to        String
+  template  String
+  status    String // SENT | FAILED
+  error     String?
+  createdAt DateTime @default(now())
+}
+

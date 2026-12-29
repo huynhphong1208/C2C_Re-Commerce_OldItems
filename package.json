@@ -1,0 +1,20 @@
+{
+  "name": "reloop-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "scripts": {
+    "dev:api": "pnpm --filter api start:dev",
+    "dev:web": "pnpm --filter web dev",
+    "build:shared": "pnpm --filter @reloop/shared build",
+    "build:api": "pnpm --filter api build",
+    "build:web": "pnpm --filter web build",
+    "build": "pnpm --filter @reloop/shared build && pnpm --filter api build && pnpm --filter web build",
+    "db:validate": "pnpm --filter api exec prisma validate",
+    "db:generate": "pnpm --filter api exec prisma generate",
+    "db:push": "pnpm --filter api exec prisma db push",
+    "db:seed": "pnpm --filter api exec prisma db seed",
+    "db:studio": "pnpm --filter api exec prisma studio"
+  }
+}
+

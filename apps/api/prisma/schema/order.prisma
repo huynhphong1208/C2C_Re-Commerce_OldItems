@@ -1,0 +1,260 @@
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID_HELD
+  SHIPPED
+  DELIVERED
+  DISPUTED
+  COMPLETED
+  RELEASED
+  CANCELLED
+  CANCELLED_REFUNDED
+  REFUNDED
+  PARTIAL_REFUND
+}
+
+enum PaymentProvider {
+  VNPAY
+  PAYOS
+  WALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum EscrowStatus {
+  HELD
+  RELEASED
+  REFUNDED
+  PARTIAL_REFUNDED
+}
+
+enum LedgerAccount {
+  BUYER_EXTERNAL
+  ESCROW_HOLDING
+  SELLER_WALLET
+  BUYER_WALLET
+  PLATFORM_REVENUE
+  PAYOUT_EXTERNAL
+}
+
+enum DisputeReason {
+  NOT_RECEIVED
+  NOT_AS_DESCRIBED
+  COUNTERFEIT
+  DAMAGED
+  MISSING_PARTS
+}
+
+enum DisputeStatus {
+  OPEN
+  SELLER_RESPONDED
+  UNDER_REVIEW
+  RESOLVED_REFUND
+  RESOLVED_PARTIAL
+  RESOLVED_REJECT
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model CartItem {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId Int
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  offerId   Int? // nếu mua theo giá offer đã chấp nhận
+  createdAt DateTime @default(now())
+
+  @@unique([userId, listingId])
+}
+
+model Payment {
+  id             Int             @id @default(autoincrement())
+  code           String          @unique // vnp_TxnRef
+  buyerId        Int
+  buyer          User            @relation(fields: [buyerId], references: [id])
+  provider       PaymentProvider
+  amount         Int
+  providerTxnId  String?         @unique
+  status         PaymentStatus   @default(PENDING)
+  signatureValid Boolean?
+  rawPayload     Json?
+  failureReason  String?
+  paidAt         DateTime?
+  createdAt      DateTime        @default(now())
+  orders         Order[]
+
+  @@index([status, createdAt])
+}
+
+model Order {
+  id                 Int                  @id @default(autoincrement())
+  code               String               @unique // RL2612290001
+  paymentId          Int
+  payment            Payment              @relation(fields: [paymentId], references: [id])
+  buyerId            Int
+  buyer              User                 @relation("BuyerOrders", fields: [buyerId], references: [id])
+  sellerId           Int
+  seller             User                 @relation("SellerOrders", fields: [sellerId], references: [id])
+  addressSnapshot    Json
+  province           String // tỉnh người mua – phục vụ Geo-map
+  subtotal           Int
+  shippingFee        Int
+  protectionFee      Int
+  discount           Int                  @default(0)
+  commissionRate     Float
+  commission         Int                  @default(0)
+  total              Int
+  status             OrderStatus          @default(PENDING_PAYMENT)
+  voucherCode        String?
+  utmSource          String?
+  utmMedium          String?
+  utmCampaign        String?
+  deviceType         String?
+  shipDeadline       DateTime?
+  deliveredAt        DateTime?
+  inspectionDeadline DateTime?
+  completedAt        DateTime?
+  releasedAt         DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  items              OrderItem[]
+  history            OrderStatusHistory[]
+  shipment           Shipment?
+  escrow             Escrow?
+  dispute            Dispute?
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([sellerId])
+  @@index([buyerId])
+}
+
+model OrderItem {
+  id            Int     @id @default(autoincrement())
+  orderId       Int
+  order         Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  listingId     Int
+  listing       Listing @relation(fields: [listingId], references: [id])
+  titleSnapshot String
+  priceSnapshot Int
+  offerId       Int?
+}
+
+model OrderStatusHistory {
+  id         Int          @id @default(autoincrement())
+  orderId    Int
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actorId    Int? // null = SYSTEM (cron)
+  note       String?
+  createdAt  DateTime     @default(now())
+}
+
+model Shipment {
+  id            Int       @id @default(autoincrement())
+  orderId       Int       @unique
+  order         Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  carrier       String // GHN_MOCK | GHTK_MOCK | MEETUP
+  trackingCode  String
+  handoverToken String    @unique // nội dung QR bàn giao
+  distanceKm    Float
+  weightG       Int
+  shippedAt     DateTime  @default(now())
+  deliveredAt   DateTime?
+}
+
+model Escrow {
+  id             Int           @id @default(autoincrement())
+  orderId        Int           @unique
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amountHeld     Int
+  refundedAmount Int           @default(0)
+  status         EscrowStatus  @default(HELD)
+  heldAt         DateTime      @default(now())
+  releasedAt     DateTime?
+  entries        LedgerEntry[]
+}
+
+model LedgerEntry {
+  id        Int           @id @default(autoincrement())
+  txnGroup  String // mọi bút toán của 1 nghiệp vụ dùng chung mã → tổng Nợ = tổng Có
+  escrowId  Int?
+  escrow    Escrow?       @relation(fields: [escrowId], references: [id])
+  userId    Int?
+  account   LedgerAccount
+  debit     Int           @default(0)
+  credit    Int           @default(0)
+  memo      String
+  createdAt DateTime      @default(now())
+
+  @@index([txnGroup])
+  @@index([account, createdAt])
+}
+
+model Dispute {
+  id                Int               @id @default(autoincrement())
+  orderId           Int               @unique
+  order             Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  openedById        Int
+  reason            DisputeReason
+  description       String
+  status            DisputeStatus     @default(OPEN)
+  sellerResponse    String?
+  sellerProposal    Int? // số tiền người bán đề xuất hoàn
+  sellerRespondedAt DateTime?
+  resolution        String?
+  refundAmount      Int?
+  resolvedById      Int?
+  sellerDeadline    DateTime
+  slaDeadline       DateTime
+  createdAt         DateTime          @default(now())
+  resolvedAt        DateTime?
+  evidences         DisputeEvidence[]
+}
+
+model DisputeEvidence {
+  id         Int      @id @default(autoincrement())
+  disputeId  Int
+  dispute    Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  uploaderId Int
+  url        String
+  type       String // IMAGE | VIDEO
+  createdAt  DateTime @default(now())
+}
+
+model Wallet {
+  id          Int          @id @default(autoincrement())
+  userId      Int          @unique
+  user        User         @relation(fields: [userId], references: [id])
+  available   Int          @default(0)
+  pending     Int          @default(0) // tiền mới giải ngân, giữ 24h
+  updatedAt   DateTime     @updatedAt
+  withdrawals Withdrawal[]
+}
+
+model Withdrawal {
+  id           Int              @id @default(autoincrement())
+  walletId     Int
+  wallet       Wallet           @relation(fields: [walletId], references: [id])
+  amount       Int
+  bankName     String
+  bankAccount  String
+  accountName  String
+  status       WithdrawalStatus @default(PENDING)
+  reviewedById Int?
+  note         String?
+  createdAt    DateTime         @default(now())
+  reviewedAt   DateTime?
+}
+
