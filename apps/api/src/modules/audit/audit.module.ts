@@ -1,5 +1,10 @@
-﻿import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { AuditInterceptor } from './audit.interceptor';
+import { AuditService } from './audit.service';
 
-@Module({})
+@Global()
+@Module({
+  providers: [AuditService, AuditInterceptor],
+  exports: [AuditService, AuditInterceptor],
+})
 export class AuditModule {}
-
