@@ -1,0 +1,95 @@
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum KycStatus {
+  NONE
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model User {
+  id               Int       @id @default(autoincrement())
+  email            String    @unique
+  passwordHash     String
+  fullName         String
+  username         String    @unique
+  phone            String?
+  phoneVerified    Boolean   @default(false)
+  kycStatus        KycStatus @default(NONE)
+  role             Role      @default(USER)
+  avatarUrl        String?
+  bio              String?
+  province         String?
+  lat              Float?
+  lng              Float?
+  reputationScore  Float     @default(5)
+  riskFlag         Boolean   @default(false)
+  isLocked         Boolean   @default(false)
+  lockedUntil      DateTime?
+  failedLoginCount Int       @default(0)
+  tokenVersion     Int       @default(0)
+  referralCode     String    @unique
+  referredById     Int?
+  greenPoints      Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  addresses       Address[]
+  wallet          Wallet?
+  listings        Listing[]  @relation("SellerListings")
+  buyerOrders     Order[]    @relation("BuyerOrders")
+  sellerOrders    Order[]    @relation("SellerOrders")
+  payments        Payment[]
+  cartItems       CartItem[]
+  offers          Offer[]    @relation("BuyerOffers")
+  reviewsGiven    Review[]   @relation("ReviewAuthor")
+  reviewsReceived Review[]   @relation("ReviewTarget")
+}
+
+model Address {
+  id           Int     @id @default(autoincrement())
+  userId       Int
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receiverName String
+  phone        String
+  province     String
+  district     String?
+  ward         String?
+  street       String
+  lat          Float
+  lng          Float
+  isDefault    Boolean @default(false)
+}
+
+model LoginLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  email     String
+  ip        String
+  userAgent String?
+  success   Boolean
+  reason    String? // WRONG_PASSWORD | LOCKED | NOT_FOUND | OK
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ip])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int?
+  action    String // LOGIN, CHANGE_PASSWORD, RESOLVE_DISPUTE, APPROVE_WITHDRAWAL, UPDATE_FEE, ...
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([action, createdAt])
+}
+

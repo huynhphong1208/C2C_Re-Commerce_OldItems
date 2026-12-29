@@ -1,0 +1,187 @@
+enum ConditionGrade {
+  NEW_TAG
+  LIKE_NEW
+  GOOD
+  FAIR
+  UPCYCLED
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING_REVIEW
+  ACTIVE
+  RESERVED
+  SOLD
+  REJECTED
+  HIDDEN
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COUNTERED
+  EXPIRED
+  USED
+}
+
+model Category {
+  id            Int        @id @default(autoincrement())
+  name          String
+  slug          String     @unique
+  parentId      Int?
+  parent        Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children      Category[] @relation("CategoryTree")
+  icon          String?
+  co2PerItemKg  Float      @default(0)
+  waterPerItemL Float      @default(0)
+  listings      Listing[]
+}
+
+model Brand {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  slug     String    @unique
+  listings Listing[]
+}
+
+model Listing {
+  id             Int            @id @default(autoincrement())
+  sellerId       Int
+  seller         User           @relation("SellerListings", fields: [sellerId], references: [id])
+  slug           String         @unique
+  title          String
+  description    String
+  searchText     String         @default("") // tiêu đề+brand+danh mục, bỏ dấu, lowercase
+  categoryId     Int
+  category       Category       @relation(fields: [categoryId], references: [id])
+  brandId        Int?
+  brand          Brand?         @relation(fields: [brandId], references: [id])
+  size           String?
+  color          String?
+  material       String?
+  measurements   Json?
+  conditionGrade ConditionGrade
+  defectNote     String?
+  price          Int
+  originalPrice  Int?
+  quantity       Int            @default(1)
+  weightG        Int
+  lat            Float
+  lng            Float
+  province       String
+  district       String?
+  status         ListingStatus  @default(PENDING_REVIEW)
+  rejectReason   String?
+  reservedUntil  DateTime?
+  viewCount      Int            @default(0)
+  co2SavedKg     Float          @default(0)
+  approvedAt     DateTime?
+  soldAt         DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  images         ListingImage[]
+  offers         Offer[]
+  cartItems      CartItem[]
+  orderItems     OrderItem[]
+  conversations  Conversation[]
+
+  @@index([status, categoryId])
+  @@index([price])
+  @@index([province])
+  @@index([sellerId])
+}
+
+model ListingImage {
+  id        Int     @id @default(autoincrement())
+  listingId Int
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  url       String
+  position  Int     @default(0)
+  isDefect  Boolean @default(false)
+}
+
+model Offer {
+  id            Int         @id @default(autoincrement())
+  listingId     Int
+  listing       Listing     @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyerId       Int
+  buyer         User        @relation("BuyerOffers", fields: [buyerId], references: [id])
+  amount        Int
+  counterAmount Int?
+  status        OfferStatus @default(PENDING)
+  expiresAt     DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([listingId, buyerId, createdAt])
+}
+
+model Conversation {
+  id            Int       @id @default(autoincrement())
+  listingId     Int?
+  listing       Listing?  @relation(fields: [listingId], references: [id])
+  buyerId       Int
+  sellerId      Int
+  lastMessageAt DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  messages      Message[]
+
+  @@unique([listingId, buyerId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       Int
+  type           String       @default("TEXT") // TEXT | OFFER | SYSTEM
+  content        String
+  offerId        Int?
+  flagged        Boolean      @default(false) // phát hiện SĐT/STK/link ngoài sàn
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  orderId   Int
+  authorId  Int
+  author    User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  targetId  Int
+  target    User     @relation("ReviewTarget", fields: [targetId], references: [id])
+  direction String // BUYER_TO_SELLER | SELLER_TO_BUYER
+  rating    Int
+  comment   String?
+  images    Json?
+  createdAt DateTime @default(now())
+
+  @@unique([orderId, authorId])
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+model RecyclePoint {
+  id            Int     @id @default(autoincrement())
+  name          String
+  address       String
+  province      String
+  lat           Float
+  lng           Float
+  openHours     String?
+  acceptedItems String?
+  qrSecret      String
+  isActive      Boolean @default(true)
+}
+

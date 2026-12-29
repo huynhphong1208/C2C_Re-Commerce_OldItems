@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Env files
+.env
+.env.local
+.env.*.local
+apps/*/.env
+apps/*/.env.local
+apps/*/.env.*.local
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+apps/web/.next/
+apps/api/dist/
+packages/shared/dist/
+*.tsbuildinfo
+
+# Logs & OS
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Prisma temp migrations (N1-N4 use db push; N5 commits baseline)
+# apps/api/prisma/migrations/
+
