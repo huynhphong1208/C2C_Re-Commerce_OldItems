@@ -121,6 +121,28 @@ export async function seedUsers(prisma: PrismaClient) {
         pending: 0,
       },
     });
+
+    if (data.username === 'buyer1' || data.username === 'buyer2') {
+      const addrCount = await prisma.address.count({ where: { userId: user.id } });
+      if (addrCount === 0) {
+        await prisma.address.create({
+          data: {
+            userId: user.id,
+            receiverName: data.fullName,
+            phone: data.phone,
+            province: data.province,
+            ward: data.username === 'buyer1' ? 'Phường Bến Nghé' : 'Phường Hải Châu',
+            street:
+              data.username === 'buyer1'
+                ? '120 Nguyễn Huệ, Quận 1'
+                : '55 Bạch Đằng, Hải Châu',
+            lat: data.lat,
+            lng: data.lng,
+            isDefault: true,
+          },
+        });
+      }
+    }
   }
 
   console.log(`Seeded ${DEFAULT_USERS.length} default users (password: Reloop@123)`);
