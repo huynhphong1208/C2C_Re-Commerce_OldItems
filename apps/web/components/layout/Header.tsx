@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState, FormEvent } from 'react';
 import {
   Bell,
+  LogOut,
   MessageSquare,
   Plus,
   Search,
@@ -12,12 +13,28 @@ import {
   ShoppingCart,
   User,
 } from 'lucide-react';
+import { Role } from '@reloop/shared';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { STOREFRONT_NAV_LINKS } from './nav-config';
 
 export function Header() {
   const router = useRouter();
   const pathname = usePathname();
+  const { user, isAuthenticated, logout } = useAuth();
   const [query, setQuery] = useState('');
+
+  const handleLogout = async () => {
+    await logout();
+    router.push('/');
+  };
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -97,13 +114,59 @@ export function Header() {
             <ShoppingCart className="h-[19px] w-[19px]" strokeWidth={1.75} aria-hidden="true" />
           </Link>
 
-          <Link
-            href="/tai-khoan/ho-so"
-            aria-label="Tài khoản"
-            className="hidden h-10 w-10 items-center justify-center rounded-full text-foreground transition hover:bg-secondary md:inline-flex"
-          >
-            <User className="h-[19px] w-[19px]" strokeWidth={1.75} aria-hidden="true" />
-          </Link>
+          {isAuthenticated && user ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Menu tài khoản"
+                  className="hidden h-9 items-center gap-2 rounded-full border border-border bg-background/80 px-2.5 text-sm font-medium text-foreground transition hover:border-primary md:inline-flex"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+                    {(user.fullName || user.username)[0]?.toUpperCase()}
+                  </span>
+                  <span className="max-w-[100px] truncate">{user.username}</span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel className="truncate font-normal">
+                  <p className="truncate text-sm font-semibold text-foreground">{user.fullName}</p>
+                  <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href="/tai-khoan/ho-so">Hồ sơ cá nhân</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/tai-khoan/don-mua">Đơn mua</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/kenh-nguoi-ban/tin-dang">Kênh người bán</Link>
+                </DropdownMenuItem>
+                {(user.role === Role.ADMIN || user.role === Role.MODERATOR) && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/admin/duyet-tin">Trang quản trị</Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleLogout}
+                  className="cursor-pointer text-destructive focus:text-destructive"
+                >
+                  <LogOut className="mr-2 h-4 w-4" />
+                  Đăng xuất
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Link
+              href="/dang-nhap"
+              className="hidden h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm font-medium text-foreground transition hover:border-primary md:inline-flex"
+            >
+              <User className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              Đăng nhập
+            </Link>
+          )}
 
           <Link
             href="/kenh-nguoi-ban/dang-tin"

@@ -8,10 +8,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { CreateListingDto } from './dto/create-listing.dto';
+import { QueryListingsDto } from './dto/query-listings.dto';
 import { UpdateListingDto } from './dto/update-listing.dto';
 import { ListingsService } from './listings.service';
 
@@ -21,13 +24,8 @@ export class ListingsController {
 
   @Public()
   @Get()
-  findPublic(
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-  ) {
-    const p = Math.max(1, Number(page) || 1);
-    const ps = Math.min(100, Math.max(1, Number(pageSize) || 20));
-    return this.listingsService.findPublic(p, ps);
+  findPublic(@Query() query: QueryListingsDto) {
+    return this.listingsService.findPublic(query);
   }
 
   @Get('mine')
@@ -36,6 +34,17 @@ export class ListingsController {
     @Query('status') status?: string,
   ) {
     return this.listingsService.findMine(userId, status);
+  }
+
+  @Public()
+  @Get(':slug')
+  findBySlug(@Param('slug') slug: string, @Req() req: Request) {
+    const viewerKey =
+      (req.cookies?.rl_sid as string | undefined) ||
+      req.ip ||
+      req.headers['user-agent']?.slice(0, 60) ||
+      'anon';
+    return this.listingsService.findBySlug(slug, viewerKey);
   }
 
   @Post()
