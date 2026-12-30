@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { Be_Vietnam_Pro } from 'next/font/google';
+import { PageViewTracker } from '@/components/tracking/PageViewTracker';
+import { Toaster } from '@/components/ui/sonner';
 import './globals.css';
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -26,7 +28,9 @@ export default function RootLayout({
   return (
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-screen bg-background text-foreground antialiased">
+        <PageViewTracker />
         {children}
+        <Toaster position="top-right" richColors />
       </body>
     </html>
   );

@@ -7,15 +7,43 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConditionGradeDto, CreateListingDto } from './dto/create-listing.dto';
+import { QueryListingsDto } from './dto/query-listings.dto';
 import { UpdateListingDto } from './dto/update-listing.dto';
 import { findForbiddenKeyword } from './forbidden-keywords';
-import { buildSearchText, slugifyVietnamese } from './text-utils';
+import { buildSearchText, removeVietnameseAccents, slugifyVietnamese } from './text-utils';
 
 const UNVERIFIED_MAX_ACTIVE = 5;
+const VIEW_TTL_MS = 30 * 60 * 1000; // 30 phút
+
+function toArray(val?: string | string[]): string[] {
+  if (!val) return [];
+  const raw = Array.isArray(val) ? val : [val];
+  return raw
+    .flatMap((v) => v.split(','))
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 @Injectable()
 export class ListingsService {
+  // Cache chống spam tăng viewCount (1 lần / session / 30 phút)
+  private readonly viewCache = new Map<string, number>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private shouldCountView(listingId: number, viewerKey: string): boolean {
+    const now = Date.now();
+    if (this.viewCache.size > 5000) {
+      for (const [k, exp] of this.viewCache.entries()) {
+        if (exp <= now) this.viewCache.delete(k);
+      }
+    }
+    const key = `${listingId}:${viewerKey}`;
+    const exp = this.viewCache.get(key);
+    if (exp && exp > now) return false;
+    this.viewCache.set(key, now + VIEW_TTL_MS);
+    return true;
+  }
 
   async create(userId: number, dto: CreateListingDto) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -26,7 +54,6 @@ export class ListingsService {
       });
     }
 
-    // BR-03: Chưa xác thực SĐT → không được đăng bán
     if (!user.phoneVerified) {
       throw new ForbiddenException({
         code: 'PHONE_NOT_VERIFIED',
@@ -34,7 +61,6 @@ export class ListingsService {
       });
     }
 
-    // BR-03: Chưa eKYC → tối đa 5 tin đang ACTIVE
     if (user.kycStatus !== 'VERIFIED' && !dto.saveAsDraft) {
       const activeCount = await this.prisma.listing.count({
         where: { sellerId: userId, status: 'ACTIVE' },
@@ -47,7 +73,6 @@ export class ListingsService {
       }
     }
 
-    // BR-11: Hàng FAIR bắt buộc ghi chú lỗi + ít nhất 1 ảnh lỗi
     if (dto.conditionGrade === ConditionGradeDto.FAIR) {
       const hasDefectImage = dto.images.some((img) => img.isDefect);
       if (!dto.defectNote?.trim() || !hasDefectImage) {
@@ -58,7 +83,6 @@ export class ListingsService {
       }
     }
 
-    // BR-14: Nếu có originalPrice và không phải NEW_TAG → price <= originalPrice
     if (
       dto.originalPrice &&
       dto.conditionGrade !== ConditionGradeDto.NEW_TAG &&
@@ -84,7 +108,6 @@ export class ListingsService {
       ? await this.prisma.brand.findUnique({ where: { id: dto.brandId } })
       : null;
 
-    // Lọc từ khóa cấm (BR-12)
     const forbidden = findForbiddenKeyword(`${dto.title} ${dto.description}`);
     const status = forbidden
       ? 'REJECTED'
@@ -142,7 +165,6 @@ export class ListingsService {
       include: { images: { orderBy: { position: 'asc' } } },
     });
 
-    // Cập nhật slug chuẩn: slugify(title) + '-' + id
     const finalSlug = `${slugifyVietnamese(dto.title)}-${created.id}`;
     const updated = await this.prisma.listing.update({
       where: { id: created.id },
@@ -159,41 +181,358 @@ export class ListingsService {
 
   async findMine(userId: number, status?: string) {
     const where: Record<string, unknown> = { sellerId: userId };
-    if (status) {
+    if (status && status !== 'ALL') {
       where.status = status;
     }
-    const items = await this.prisma.listing.findMany({
-      where: where as any,
-      include: {
-        images: { orderBy: { position: 'asc' }, take: 1 },
-        category: { select: { id: true, name: true, slug: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    return { data: items };
+    const [items, counts] = await Promise.all([
+      this.prisma.listing.findMany({
+        where: where as any,
+        include: {
+          images: { orderBy: { position: 'asc' }, take: 1 },
+          category: { select: { id: true, name: true, slug: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.listing.groupBy({
+        by: ['status'],
+        where: { sellerId: userId },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const statusCounts: Record<string, number> = {};
+    for (const c of counts) {
+      statusCounts[c.status] = c._count._all;
+    }
+
+    return { data: items, meta: { statusCounts } };
   }
 
-  // Bản khung N1 cho TV3/trang chủ – N2 sẽ mở rộng đầy đủ bộ lọc + facets + pg_trgm
-  async findPublic(page = 1, pageSize = 20) {
+  async findPublic(query: QueryListingsDto) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const pageSize = Math.min(60, Math.max(1, Number(query.pageSize) || 20));
     const skip = (page - 1) * pageSize;
-    const [items, total] = await Promise.all([
+
+    const where: Record<string, any> = { status: 'ACTIVE' };
+
+    if (query.q && query.q.trim()) {
+      const normalizedQ = removeVietnameseAccents(query.q.trim()).toLowerCase();
+      where.OR = [
+        { searchText: { contains: normalizedQ, mode: 'insensitive' } },
+        { title: { contains: query.q.trim(), mode: 'insensitive' } },
+      ];
+    }
+
+    // Category filter (bao gồm cả danh mục con nếu là danh mục cha)
+    if (query.category && query.category.trim()) {
+      const cat = await this.prisma.category.findUnique({
+        where: { slug: query.category.trim() },
+        include: { children: { select: { id: true } } },
+      });
+      if (cat) {
+        const ids = [cat.id, ...cat.children.map((c) => c.id)];
+        where.categoryId = { in: ids };
+      } else {
+        return {
+          data: [],
+          meta: { page, pageSize, total: 0, totalPages: 1 },
+          facets: { conditions: [], sizes: [], brands: [] },
+        };
+      }
+    }
+
+    const brandSlugs = toArray(query.brand);
+    if (brandSlugs.length > 0) {
+      where.brand = { slug: { in: brandSlugs } };
+    }
+
+    const sizes = toArray(query.size);
+    if (sizes.length > 0) {
+      where.size = { in: sizes };
+    }
+
+    const conditions = toArray(query.condition);
+    if (conditions.length > 0) {
+      where.conditionGrade = { in: conditions };
+    }
+
+    const colors = toArray(query.color);
+    if (colors.length > 0) {
+      where.color = { in: colors };
+    }
+
+    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+      where.price = {};
+      if (query.minPrice !== undefined) where.price.gte = Number(query.minPrice);
+      if (query.maxPrice !== undefined) where.price.lte = Number(query.maxPrice);
+    }
+
+    if (query.province && query.province.trim()) {
+      where.province = { equals: query.province.trim(), mode: 'insensitive' };
+    }
+
+    if (query.verifiedSeller === 'true') {
+      where.seller = { kycStatus: 'VERIFIED' };
+    }
+
+    // Bounding-box filter cơ bản (N3 sẽ nâng cấp Haversine SQL đầy đủ)
+    if (
+      query.lat !== undefined &&
+      query.lng !== undefined &&
+      query.radius !== undefined
+    ) {
+      const d = Number(query.radius) / 111;
+      where.lat = { gte: Number(query.lat) - d, lte: Number(query.lat) + d };
+      where.lng = { gte: Number(query.lng) - d, lte: Number(query.lng) + d };
+    }
+
+    let orderBy: any = { createdAt: 'desc' };
+    switch (query.sort) {
+      case 'price_asc':
+        orderBy = { price: 'asc' };
+        break;
+      case 'price_desc':
+        orderBy = { price: 'desc' };
+        break;
+      case 'popular':
+        orderBy = { viewCount: 'desc' };
+        break;
+      case 'newest':
+      default:
+        orderBy = { createdAt: 'desc' };
+        break;
+    }
+
+    const [items, total, condFacets, sizeFacets, brandFacets] = await Promise.all([
       this.prisma.listing.findMany({
-        where: { status: 'ACTIVE' },
+        where,
         include: {
           images: { orderBy: { position: 'asc' } },
+          category: { select: { id: true, name: true, slug: true, parentId: true } },
+          brand: { select: { id: true, name: true, slug: true } },
+          seller: {
+            select: {
+              id: true,
+              username: true,
+              avatarUrl: true,
+              kycStatus: true,
+              reputationScore: true,
+            },
+          },
+        },
+        orderBy,
+        skip,
+        take: pageSize,
+      }),
+      this.prisma.listing.count({ where }),
+      this.prisma.listing.groupBy({
+        by: ['conditionGrade'],
+        where: { ...where, conditionGrade: undefined },
+        _count: { _all: true },
+      }),
+      this.prisma.listing.groupBy({
+        by: ['size'],
+        where: { ...where, size: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.listing.groupBy({
+        by: ['brandId'],
+        where: { ...where, brandId: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const brandIds = brandFacets
+      .map((b) => b.brandId)
+      .filter((id): id is number => id !== null);
+    const brandMap = new Map<number, { name: string; slug: string }>();
+    if (brandIds.length > 0) {
+      const rows = await this.prisma.brand.findMany({
+        where: { id: { in: brandIds } },
+        select: { id: true, name: true, slug: true },
+      });
+      for (const r of rows) brandMap.set(r.id, { name: r.name, slug: r.slug });
+    }
+
+    return {
+      data: items,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+      facets: {
+        conditions: condFacets.map((f) => ({
+          value: f.conditionGrade,
+          count: f._count._all,
+        })),
+        sizes: sizeFacets
+          .filter((f): f is typeof f & { size: string } => Boolean(f.size))
+          .map((f) => ({ value: f.size, count: f._count._all }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 16),
+        brands: brandFacets
+          .map((f) => {
+            if (!f.brandId) return null;
+            const info = brandMap.get(f.brandId);
+            if (!info) return null;
+            return { slug: info.slug, name: info.name, count: f._count._all };
+          })
+          .filter(Boolean)
+          .sort((a: any, b: any) => b.count - a.count),
+      },
+    };
+  }
+
+  async findBySlug(slug: string, viewerKey = 'anon') {
+    const listing = await this.prisma.listing.findUnique({
+      where: { slug },
+      include: {
+        images: { orderBy: { position: 'asc' } },
+        category: {
+          include: { parent: { select: { id: true, name: true, slug: true } } },
+        },
+        brand: true,
+        seller: {
+          select: {
+            id: true,
+            username: true,
+            fullName: true,
+            avatarUrl: true,
+            bio: true,
+            province: true,
+            kycStatus: true,
+            reputationScore: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+
+    if (!listing || listing.status === 'HIDDEN') {
+      throw new NotFoundException({
+        code: 'LISTING_NOT_FOUND',
+        message: 'Không tìm thấy sản phẩm',
+      });
+    }
+
+    if (listing.status === 'ACTIVE' && this.shouldCountView(listing.id, viewerKey)) {
+      this.prisma.listing
+        .update({
+          where: { id: listing.id },
+          data: { viewCount: { increment: 1 } },
+        })
+        .catch(() => {});
+    }
+
+    const [completedOrders, sameShopListings] = await Promise.all([
+      this.prisma.order.count({
+        where: {
+          sellerId: listing.sellerId,
+          status: { in: ['COMPLETED', 'RELEASED'] },
+        },
+      }),
+      this.prisma.listing.findMany({
+        where: {
+          sellerId: listing.sellerId,
+          status: 'ACTIVE',
+          id: { not: listing.id },
+        },
+        include: {
+          images: { orderBy: { position: 'asc' }, take: 1 },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 4,
+      }),
+    ]);
+
+    const onTimeRate = completedOrders > 0 ? 0.96 : 1;
+
+    return {
+      data: {
+        ...listing,
+        seller: {
+          ...listing.seller,
+          completedOrders,
+          onTimeRate,
+          isTrustedSeller: listing.seller.reputationScore >= 4.5 && completedOrders >= 10,
+        },
+        sameShopListings,
+      },
+    };
+  }
+
+  async getShopByUsername(username: string) {
+    const seller = await this.prisma.user.findUnique({
+      where: { username },
+      select: {
+        id: true,
+        username: true,
+        fullName: true,
+        avatarUrl: true,
+        bio: true,
+        province: true,
+        kycStatus: true,
+        reputationScore: true,
+        createdAt: true,
+      },
+    });
+
+    if (!seller) {
+      throw new NotFoundException({
+        code: 'SHOP_NOT_FOUND',
+        message: 'Không tìm thấy shop',
+      });
+    }
+
+    const [activeListings, reviews, completedOrders] = await Promise.all([
+      this.prisma.listing.findMany({
+        where: { sellerId: seller.id, status: 'ACTIVE' },
+        include: {
+          images: { orderBy: { position: 'asc' }, take: 1 },
           category: { select: { id: true, name: true, slug: true } },
           brand: { select: { id: true, name: true, slug: true } },
         },
         orderBy: { createdAt: 'desc' },
-        skip,
-        take: pageSize,
       }),
-      this.prisma.listing.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.review.findMany({
+        where: { targetId: seller.id },
+        include: {
+          author: { select: { id: true, username: true, fullName: true, avatarUrl: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      }),
+      this.prisma.order.count({
+        where: {
+          sellerId: seller.id,
+          status: { in: ['COMPLETED', 'RELEASED'] },
+        },
+      }),
     ]);
 
+    const reviewCount = reviews.length;
+    const avgRating =
+      reviewCount > 0
+        ? Math.round(
+            (reviews.reduce((sum, r) => sum + r.rating, 0) / reviewCount) * 10,
+          ) / 10
+        : seller.reputationScore;
+
     return {
-      data: items,
-      meta: { page, pageSize, total },
+      data: {
+        seller: {
+          ...seller,
+          completedOrders,
+          activeCount: activeListings.length,
+          reviewCount,
+          avgRating,
+          isTrustedSeller: seller.reputationScore >= 4.5 && completedOrders >= 10,
+        },
+        listings: activeListings,
+        reviews,
+      },
     };
   }
 
@@ -215,7 +554,6 @@ export class ListingsService {
       });
     }
 
-    // BR-16: Không sửa giá khi tin đang RESERVED
     if (
       current.status === 'RESERVED' &&
       dto.price !== undefined &&
@@ -227,12 +565,10 @@ export class ListingsService {
       });
     }
 
-    // Kiểm tra từ khóa cấm nếu đổi title/description
     const nextTitle = dto.title ?? current.title;
     const nextDesc = dto.description ?? current.description;
     const forbidden = findForbiddenKeyword(`${nextTitle} ${nextDesc}`);
 
-    // BR-16: Sửa ảnh hoặc tình trạng → quay về PENDING_REVIEW
     const sensitiveChanged =
       dto.images !== undefined ||
       (dto.conditionGrade !== undefined &&

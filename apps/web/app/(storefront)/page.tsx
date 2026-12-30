@@ -10,6 +10,7 @@ import {
   ListingCard,
   ListingCardData,
 } from '@/components/listing/ListingCard';
+import { FlashSaleStrip } from '@/components/marketing/FlashSaleStrip';
 
 // Ảnh thật từ image-pool.json (Cloudinary bu2csfnm)
 const HERO_IMAGES = {
@@ -277,6 +278,11 @@ export default function HomePage() {
           ))}
         </div>
       </section>
+
+      {/* Flash Sale từ TV3 (tự ẩn nếu không có campaign đang chạy) */}
+      <div className="container">
+        <FlashSaleStrip />
+      </div>
 
       {/* Mới đăng */}
       <section className="container space-y-5">
