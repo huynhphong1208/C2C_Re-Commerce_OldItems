@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 import { PROVINCES } from '@reloop/shared';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import type { BrandItem, CategoryNode, ListingImageItem } from '@/lib/catalog-api';
 import { CONDITION_META, ConditionGrade, formatVnd } from '@/lib/format';
 import { MapPicker } from '@/components/map/MapPicker';
@@ -42,6 +45,7 @@ const CONDITION_OPTIONS: ConditionGrade[] = [
 
 export default function NewListingPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [step, setStep] = useState(0);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [brands, setBrands] = useState<BrandItem[]>([]);
@@ -227,6 +231,21 @@ export default function NewListingPage() {
           Hoàn tất 4 bước để gửi kiểm duyệt và lên kệ ReLoop.
         </p>
       </div>
+
+      {user && !user.phoneVerified && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="space-y-1">
+            <p className="font-semibold">Tài khoản chưa xác thực số điện thoại (BR-03)</p>
+            <p className="text-xs leading-relaxed">
+              Bạn cần xác thực SĐT bằng mã OTP trước khi gửi duyệt tin đăng.{' '}
+              <Link href="/tai-khoan/ho-so" className="font-semibold underline underline-offset-2">
+                Đi tới trang hồ sơ để xác thực →
+              </Link>
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Stepper */}
       <ol className="grid grid-cols-4 gap-2">

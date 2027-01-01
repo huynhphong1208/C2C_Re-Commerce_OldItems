@@ -1,9 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { MessageSquare, ShoppingBag, Tag } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import { track } from '@/lib/tracking';
 import { Button } from '@/components/ui/button';
 
@@ -15,6 +16,8 @@ interface ProductActionsProps {
 
 export function ProductActions({ listingId, price, status }: ProductActionsProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -24,7 +27,16 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
 
   const unavailable = status !== 'ACTIVE';
 
+  const requireLogin = () => {
+    const next = encodeURIComponent(pathname || '/');
+    router.push(`/dang-nhap?next=${next}`);
+  };
+
   const handleAddToCart = async (goCheckout = false) => {
+    if (!isAuthenticated) {
+      requireLogin();
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -76,7 +88,13 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
           type="button"
           variant="secondary"
           disabled={unavailable}
-          onClick={() => setNotice('Tính năng Trả giá (Make an Offer) realtime sẽ mở ở Ngày 4.')}
+          onClick={() => {
+            if (!isAuthenticated) {
+              requireLogin();
+              return;
+            }
+            setNotice('Tính năng Trả giá (Make an Offer) realtime sẽ mở ở Ngày 4.');
+          }}
           className="rounded-full"
         >
           <Tag className="mr-1.5 h-4 w-4" />

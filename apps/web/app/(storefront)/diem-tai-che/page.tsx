@@ -1,10 +1,12 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Clock, LocateFixed, Navigation, QrCode, Recycle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import type { RecyclePointItem } from '@/components/map/RecycleMapInner';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,6 +33,8 @@ const RecycleMapInner = dynamic(
 const DEFAULT_CENTER = { lat: 10.7769, lng: 106.7009 };
 
 export default function RecyclePointsPage() {
+  const router = useRouter();
+  const { isAuthenticated } = useAuth();
   const [center, setCenter] = useState(DEFAULT_CENTER);
   const [points, setPoints] = useState<RecyclePointItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -179,6 +183,10 @@ export default function RecyclePointsPage() {
                   <Button
                     size="sm"
                     onClick={() => {
+                      if (!isAuthenticated) {
+                        router.push('/dang-nhap?next=%2Fdiem-tai-che');
+                        return;
+                      }
                       setCheckinTarget(p);
                       setQrSecret('');
                     }}
