@@ -1,12 +1,17 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   NotFoundException,
+  Post,
   Query,
 } from '@nestjs/common';
-import { Public } from '../../common';
+import { Role } from '@reloop/shared';
+import { Audit, AuthUser, CurrentUser, Public, Roles } from '../../common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OrdersService } from '../orders/orders.service';
+import { MockShippingWebhookDto } from './dto/mock-webhook.dto';
 import { ShippingService } from './shipping.service';
 
 @Controller('shipping')
@@ -14,6 +19,7 @@ export class ShippingController {
   constructor(
     private readonly shippingService: ShippingService,
     private readonly prisma: PrismaService,
+    private readonly ordersService: OrdersService,
   ) {}
 
   @Public()
@@ -59,6 +65,19 @@ export class ShippingController {
         listing.weightG,
       ),
     };
+  }
+
+  @Roles(Role.ADMIN)
+  @Audit('SHIPPING_MOCK_WEBHOOK')
+  @Post('mock-webhook')
+  mockWebhook(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: MockShippingWebhookDto,
+  ) {
+    return this.ordersService.markDeliveredByTracking(
+      dto.trackingCode,
+      user.id,
+    );
   }
 }
 
