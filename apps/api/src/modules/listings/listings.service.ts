@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConditionGradeDto, CreateListingDto } from './dto/create-listing.dto';
 import { QueryListingsDto } from './dto/query-listings.dto';
@@ -275,15 +276,55 @@ export class ListingsService {
       where.seller = { kycStatus: 'VERIFIED' };
     }
 
-    // Bounding-box filter cơ bản (N3 sẽ nâng cấp Haversine SQL đầy đủ)
+    // Haversine SQL lọc bán kính + khoảng cách km chính xác (N3)
+    let distanceMap: Map<number, number> | null = null;
     if (
       query.lat !== undefined &&
       query.lng !== undefined &&
-      query.radius !== undefined
+      Number.isFinite(Number(query.lat)) &&
+      Number.isFinite(Number(query.lng))
     ) {
-      const d = Number(query.radius) / 111;
-      where.lat = { gte: Number(query.lat) - d, lte: Number(query.lat) + d };
-      where.lng = { gte: Number(query.lng) - d, lte: Number(query.lng) + d };
+      const lat = Number(query.lat);
+      const lng = Number(query.lng);
+      const radius = Math.min(100, Math.max(1, Number(query.radius) || 20));
+      const d = radius / 111;
+
+      const nearbyRows = await this.prisma.$queryRaw<Array<{ id: number; distance_km: number }>>(
+        Prisma.sql`
+          SELECT id,
+            (6371 * acos(
+              LEAST(1, GREATEST(-1,
+                cos(radians(${lat})) * cos(radians(lat)) * cos(radians(lng) - radians(${lng}))
+                + sin(radians(${lat})) * sin(radians(lat))
+              ))
+            )) AS distance_km
+          FROM "Listing"
+          WHERE status = 'ACTIVE'
+            AND lat BETWEEN ${lat - d} AND ${lat + d}
+            AND lng BETWEEN ${lng - d} AND ${lng + d}
+          ORDER BY distance_km ASC
+          LIMIT 200
+        `,
+      );
+
+      distanceMap = new Map();
+      const matchedIds: number[] = [];
+      for (const row of nearbyRows) {
+        const km = Math.round(Number(row.distance_km) * 10) / 10;
+        if (km <= radius) {
+          distanceMap.set(row.id, km);
+          matchedIds.push(row.id);
+        }
+      }
+
+      if (matchedIds.length === 0) {
+        return {
+          data: [],
+          meta: { page, pageSize, total: 0, totalPages: 1 },
+          facets: { conditions: [], sizes: [], brands: [] },
+        };
+      }
+      where.id = { in: matchedIds };
     }
 
     let orderBy: any = { createdAt: 'desc' };
@@ -354,8 +395,17 @@ export class ListingsService {
       for (const r of rows) brandMap.set(r.id, { name: r.name, slug: r.slug });
     }
 
+    const enrichedItems = items.map((item) => ({
+      ...item,
+      distanceKm: distanceMap ? distanceMap.get(item.id) ?? null : null,
+    }));
+
+    if (query.sort === 'nearest' && distanceMap) {
+      enrichedItems.sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+    }
+
     return {
-      data: items,
+      data: enrichedItems,
       meta: {
         page,
         pageSize,
@@ -426,11 +476,17 @@ export class ListingsService {
         .catch(() => {});
     }
 
-    const [completedOrders, sameShopListings] = await Promise.all([
+    const [completedOrders, lateOrCancelled, sameShopListings] = await Promise.all([
       this.prisma.order.count({
         where: {
           sellerId: listing.sellerId,
           status: { in: ['COMPLETED', 'RELEASED'] },
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          sellerId: listing.sellerId,
+          status: 'CANCELLED_REFUNDED',
         },
       }),
       this.prisma.listing.findMany({
@@ -447,7 +503,9 @@ export class ListingsService {
       }),
     ]);
 
-    const onTimeRate = completedOrders > 0 ? 0.96 : 1;
+    const denom = completedOrders + lateOrCancelled;
+    const onTimeRate =
+      denom > 0 ? Math.round((completedOrders / denom) * 100) / 100 : 1;
 
     return {
       data: {

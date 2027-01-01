@@ -11,6 +11,7 @@ import {
   ListingCardData,
 } from '@/components/listing/ListingCard';
 import { FlashSaleStrip } from '@/components/marketing/FlashSaleStrip';
+import { fetchListings } from '@/lib/catalog-api';
 
 // Ảnh thật từ image-pool.json (Cloudinary bu2csfnm)
 const HERO_IMAGES = {
@@ -175,7 +176,25 @@ const FEATURED_LISTINGS: ListingCardData[] = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const liveRes = await fetchListings({ sort: 'newest', pageSize: '8' });
+  const liveListings: ListingCardData[] =
+    liveRes.data.length > 0
+      ? liveRes.data.map((item) => ({
+          id: item.id,
+          slug: item.slug,
+          title: item.title,
+          price: item.price,
+          originalPrice: item.originalPrice,
+          conditionGrade: item.conditionGrade,
+          size: item.size,
+          province: item.province,
+          imageUrl:
+            item.images?.[0]?.url ??
+            'https://res.cloudinary.com/bu2csfnm/image/upload/f_auto,q_auto,w_800/v1798546358/reloop/catalog/ao-khoac-jean/01.jpg',
+        }))
+      : FEATURED_LISTINGS;
+
   return (
     <div className="space-y-14 pb-8 md:space-y-20">
       {/* Editorial Split Hero */}
@@ -305,7 +324,7 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:gap-x-5 md:gap-y-8 lg:grid-cols-4">
-          {FEATURED_LISTINGS.map((item) => (
+          {liveListings.map((item) => (
             <ListingCard key={item.id} listing={item} />
           ))}
         </div>
