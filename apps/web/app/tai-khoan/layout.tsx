@@ -1,3 +1,6 @@
+'use client';
+
+import { RequireAuth } from '@/components/auth/RequireAuth';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
@@ -13,7 +16,9 @@ export default function AccountLayout({
       <Header />
       <div className="container flex flex-1 flex-col gap-5 py-6 md:flex-row">
         <AccountSidebar />
-        <main className="flex-1 min-w-0">{children}</main>
+        <main className="flex-1 min-w-0">
+          <RequireAuth>{children}</RequireAuth>
+        </main>
       </div>
       <Footer />
       <MobileBottomNav />

@@ -1,5 +1,10 @@
-﻿import { Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { RecycleController } from './recycle.controller';
+import { RecycleService } from './recycle.service';
 
-@Module({})
+@Module({
+  controllers: [RecycleController],
+  providers: [RecycleService],
+  exports: [RecycleService],
+})
 export class RecycleModule {}
-

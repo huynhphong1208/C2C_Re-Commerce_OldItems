@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -15,8 +17,10 @@ import {
 } from 'lucide-react';
 import { PROVINCES } from '@reloop/shared';
 import { api } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
 import type { BrandItem, CategoryNode, ListingImageItem } from '@/lib/catalog-api';
 import { CONDITION_META, ConditionGrade, formatVnd } from '@/lib/format';
+import { MapPicker } from '@/components/map/MapPicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -41,6 +45,7 @@ const CONDITION_OPTIONS: ConditionGrade[] = [
 
 export default function NewListingPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [step, setStep] = useState(0);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [brands, setBrands] = useState<BrandItem[]>([]);
@@ -71,6 +76,8 @@ export default function NewListingPage() {
   const [weightG, setWeightG] = useState('500');
   const [province, setProvince] = useState(PROVINCES[0]?.name ?? 'TP. Hồ Chí Minh');
   const [district, setDistrict] = useState('');
+  const [lat, setLat] = useState<number>(PROVINCES[0]?.lat ?? 10.7769);
+  const [lng, setLng] = useState<number>(PROVINCES[0]?.lng ?? 106.7009);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -199,8 +206,8 @@ export default function NewListingPage() {
         price: numericPrice,
         originalPrice: Number(originalPrice) > 0 ? Number(originalPrice) : undefined,
         weightG: Math.max(50, Number(weightG) || 500),
-        lat: selectedProv?.lat ?? 10.7769,
-        lng: selectedProv?.lng ?? 106.7009,
+        lat,
+        lng,
         province,
         district: district.trim() || undefined,
         images,
@@ -224,6 +231,21 @@ export default function NewListingPage() {
           Hoàn tất 4 bước để gửi kiểm duyệt và lên kệ ReLoop.
         </p>
       </div>
+
+      {user && !user.phoneVerified && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="space-y-1">
+            <p className="font-semibold">Tài khoản chưa xác thực số điện thoại (BR-03)</p>
+            <p className="text-xs leading-relaxed">
+              Bạn cần xác thực SĐT bằng mã OTP trước khi gửi duyệt tin đăng.{' '}
+              <Link href="/tai-khoan/ho-so" className="font-semibold underline underline-offset-2">
+                Đi tới trang hồ sơ để xác thực →
+              </Link>
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Stepper */}
       <ol className="grid grid-cols-4 gap-2">
@@ -625,9 +647,17 @@ export default function NewListingPage() {
               </div>
             </div>
 
-            <p className="rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-              Chọn ghim tọa độ chính xác trên bản đồ (<strong>MapPicker</strong>) sẽ được tích hợp ở Ngày 3. Hiện tại hệ thống dùng tọa độ tâm tỉnh/thành đã chọn.
-            </p>
+            <div className="space-y-1.5">
+              <Label>Ghim địa chỉ lấy hàng trên bản đồ</Label>
+              <MapPicker
+                value={{ lat, lng, province }}
+                onChange={(picked) => {
+                  setLat(picked.lat);
+                  setLng(picked.lng);
+                  if (picked.province) setProvince(picked.province);
+                }}
+              />
+            </div>
           </div>
         )}
 
