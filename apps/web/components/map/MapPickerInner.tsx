@@ -47,7 +47,7 @@ export default function MapPickerInner({
   return (
     <div
       style={{ height }}
-      className="w-full overflow-hidden rounded-xl border border-border"
+      className="relative z-0 isolate w-full overflow-hidden rounded-xl border border-border"
     >
       <MapContainer
         center={[lat, lng]}

@@ -19,6 +19,7 @@ import { PriceTag } from '@/components/listing/PriceTag';
 import { ListingGallery } from '@/components/listing/ListingGallery';
 import { ListingCard } from '@/components/listing/ListingCard';
 import { ProductActions } from '@/components/listing/ProductActions';
+import { SimilarListings } from '@/components/recommend/SimilarListings';
 
 interface PdpProps {
   params: { slug: string };
@@ -298,6 +299,8 @@ export default async function ProductDetailPage({ params }: PdpProps) {
           </div>
         </section>
       )}
+      {/* AI: Sản phẩm tương tự & Người xem cũng xem */}
+      <SimilarListings listingId={listing.id} />
     </div>
   );
 }

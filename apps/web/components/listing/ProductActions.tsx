@@ -6,6 +6,7 @@ import { MessageSquare, ShoppingBag, Tag } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { track } from '@/lib/tracking';
+import { OfferModal } from '@/components/chat/OfferModal';
 import { Button } from '@/components/ui/button';
 
 interface ProductActionsProps {
@@ -20,6 +21,7 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [offerOpen, setOfferOpen] = useState(false);
 
   useEffect(() => {
     track('product_view', { listingId, value: price });
@@ -53,6 +55,23 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
           ? err.message
           : 'Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.';
       setNotice(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChat = async () => {
+    if (!isAuthenticated) {
+      requireLogin();
+      return;
+    }
+    setBusy(true);
+    try {
+      const conv = await api.post<{ id: number }>('/conversations', { listingId });
+      track('chat_start', { listingId });
+      router.push(`/tai-khoan/tin-nhan?conv=${conv.id}`);
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : 'Không thể bắt đầu chat');
     } finally {
       setBusy(false);
     }
@@ -93,7 +112,7 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
               requireLogin();
               return;
             }
-            setNotice('Tính năng Trả giá (Make an Offer) realtime sẽ mở ở Ngày 4.');
+            setOfferOpen(true);
           }}
           className="rounded-full"
         >
@@ -103,13 +122,21 @@ export function ProductActions({ listingId, price, status }: ProductActionsProps
         <Button
           type="button"
           variant="secondary"
-          onClick={() => router.push('/tai-khoan/tin-nhan')}
+          disabled={busy}
+          onClick={handleChat}
           className="rounded-full"
         >
           <MessageSquare className="mr-1.5 h-4 w-4" />
           Chat người bán
         </Button>
       </div>
+
+      <OfferModal
+        open={offerOpen}
+        onOpenChange={setOfferOpen}
+        listingId={listingId}
+        listingPrice={price}
+      />
 
       {notice && (
         <p className="rounded-lg border border-border bg-secondary/70 px-3 py-2 text-xs text-foreground">

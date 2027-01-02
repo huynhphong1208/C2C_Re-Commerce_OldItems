@@ -11,6 +11,7 @@ import {
   ListingCardData,
 } from '@/components/listing/ListingCard';
 import { FlashSaleStrip } from '@/components/marketing/FlashSaleStrip';
+import { ForYouSection } from '@/components/recommend/ForYouSection';
 import { fetchListings } from '@/lib/catalog-api';
 
 // Ảnh thật từ image-pool.json (Cloudinary bu2csfnm)
@@ -351,6 +352,9 @@ export default async function HomePage() {
           ))}
         </div>
       </section>
+
+      {/* AI: Gợi ý cho bạn */}
+      <ForYouSection />
 
       {/* Circular economy editorial callout */}
       <section className="container">
