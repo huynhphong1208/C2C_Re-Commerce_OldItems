@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth';
 import type { BrandItem, CategoryNode, ListingImageItem } from '@/lib/catalog-api';
 import { CONDITION_META, ConditionGrade, formatVnd } from '@/lib/format';
 import { MapPicker } from '@/components/map/MapPicker';
+import { AiPriceSuggestion } from '@/components/recommend/AiPriceSuggestion';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -540,18 +541,14 @@ export default function NewListingPage() {
         {/* Step 3: Pricing */}
         {step === 2 && (
           <div className="space-y-5">
-            {/* Slot AI gợi ý giá (N4) */}
-            <div className="flex items-start gap-3 rounded-xl border border-dashed border-primary/40 bg-accent/50 p-4">
-              <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <div>
-                <p className="text-sm font-semibold text-foreground">
-                  AI gợi ý định giá đồ cũ (ra mắt ở Ngày 4)
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Hệ thống sẽ phân tích lịch sử giao dịch cùng danh mục, thương hiệu và tình trạng để gợi ý khoảng giá P25–P75.
-                </p>
-              </div>
-            </div>
+            {/* AI gợi ý giá đồ cũ */}
+            <AiPriceSuggestion
+              categoryId={categoryId ? Number(categoryId) : undefined}
+              brandId={brandId && brandId !== '__NONE__' ? Number(brandId) : undefined}
+              conditionGrade={conditionGrade}
+              originalPrice={Number(originalPrice) || undefined}
+              onApply={(suggested) => setPrice(String(suggested))}
+            />
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">

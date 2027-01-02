@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, FormEvent } from 'react';
 import {
-  Bell,
   LogOut,
   MessageSquare,
   Plus,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Role } from '@reloop/shared';
 import { useAuth } from '@/hooks/useAuth';
+import { NotificationBell } from '@/components/notify/NotificationBell';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -99,13 +99,7 @@ export function Header() {
           >
             <MessageSquare className="h-[19px] w-[19px]" strokeWidth={1.75} aria-hidden="true" />
           </Link>
-          <Link
-            href="/tai-khoan/thong-bao"
-            aria-label="Thông báo"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-foreground transition hover:bg-secondary"
-          >
-            <Bell className="h-[19px] w-[19px]" strokeWidth={1.75} aria-hidden="true" />
-          </Link>
+          <NotificationBell />
           <Link
             href="/gio-hang"
             aria-label="Giỏ hàng"

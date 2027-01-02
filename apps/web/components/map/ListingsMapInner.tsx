@@ -48,7 +48,7 @@ export default function ListingsMapInner({
   listings,
 }: ListingsMapInnerProps) {
   return (
-    <div className="h-[460px] w-full overflow-hidden rounded-2xl border border-border md:h-[600px]">
+    <div className="relative z-0 isolate h-[460px] w-full overflow-hidden rounded-2xl border border-border md:h-[600px]">
       <MapContainer
         center={[centerLat, centerLng]}
         zoom={13}
