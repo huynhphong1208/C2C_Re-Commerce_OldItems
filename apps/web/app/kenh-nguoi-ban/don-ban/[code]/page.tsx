@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   ArrowLeft,
   Copy,
   FileText,
@@ -10,12 +11,20 @@ import {
   Printer,
   QrCode,
   ShieldCheck,
+  Trash2,
   Truck,
+  Upload,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  DISPUTE_REASON_LABELS,
+  DISPUTE_STATUS_LABELS,
+  type DisputeReason,
+  type DisputeStatus,
+} from '@reloop/shared';
 import { EscrowStepper } from '@/components/order/EscrowStepper';
 import { OrderCountdown } from '@/components/order/OrderCountdown';
 import { OrderStatusBadge } from '@/components/order/OrderStatusBadge';
@@ -72,6 +81,13 @@ export default function SellerOrderDetailPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Dispute response state
+  const [respAction, setRespAction] = useState<'ACCEPT_REFUND' | 'PROPOSE_PARTIAL' | 'REJECT'>('REJECT');
+  const [respAmount, setRespAmount] = useState('');
+  const [respMsg, setRespMsg] = useState('');
+  const [respEvidences, setRespEvidences] = useState<Array<{ url: string; type: 'IMAGE' | 'VIDEO' }>>([]);
+  const [uploading, setUploading] = useState(false);
+
   const loadOrder = useCallback(async () => {
     if (!code) return;
     setLoading(true);
@@ -107,6 +123,62 @@ export default function SellerOrderDetailPage() {
   useEffect(() => {
     void loadOrder();
   }, [loadOrder]);
+
+  const handleUploadRespEvidence = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      const next = [...respEvidences];
+      for (const file of Array.from(files)) {
+        if (next.length >= 6) break;
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.post<{ url: string }>('/uploads', form);
+        next.push({ url: res.url, type: file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE' });
+      }
+      setRespEvidences(next);
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Tải file thất bại');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRespondDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order?.dispute) return;
+    if (respMsg.trim().length < 5) {
+      toast.error('Vui lòng nhập nội dung phản hồi tối thiểu 5 ký tự');
+      return;
+    }
+    const proposalAmt = Number(respAmount);
+    if (respAction === 'PROPOSE_PARTIAL' && (!Number.isInteger(proposalAmt) || proposalAmt <= 0 || proposalAmt >= order.total)) {
+      toast.error(`Số tiền đề xuất phải từ 1.000đ đến dưới ${formatVnd(order.total)}`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await api.post(`/disputes/${order.dispute.id}/respond`, {
+        action: respAction,
+        amount: respAction === 'PROPOSE_PARTIAL' ? proposalAmt : undefined,
+        message: respMsg.trim(),
+        evidences: respEvidences.length > 0 ? respEvidences : undefined,
+      });
+      toast.success(
+        respAction === 'ACCEPT_REFUND'
+          ? 'Đã chấp nhận hoàn tiền 100% cho người mua.'
+          : 'Đã gửi phản hồi khiếu nại lên Admin ReLoop xem xét.',
+      );
+      setRespMsg('');
+      setRespAmount('');
+      setRespEvidences([]);
+      await loadOrder();
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Gửi phản hồi thất bại');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleShip = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,6 +252,12 @@ export default function SellerOrderDetailPage() {
   }
 
   const commissionPercent = Math.round(order.commissionRate * 100);
+  const dStatusMeta = order.dispute
+    ? DISPUTE_STATUS_LABELS[order.dispute.status as DisputeStatus]
+    : null;
+  const dReasonMeta = order.dispute
+    ? DISPUTE_REASON_LABELS[order.dispute.reason as DisputeReason]
+    : null;
 
   return (
     <div className="space-y-5">
@@ -239,6 +317,161 @@ export default function SellerOrderDetailPage() {
             label="Hạn gửi hàng còn lại (quá hạn sẽ tự hủy & trừ 0.2 điểm uy tín)"
           />
         </div>
+      )}
+
+      {/* Seller Dispute Panel */}
+      {order.dispute && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-4 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-700" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-amber-950">
+                Khiếu nại từ người mua #{order.dispute.id}
+              </h2>
+            </div>
+            {dStatusMeta && (
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${dStatusMeta.badgeClass}`}
+              >
+                {dStatusMeta.label}
+              </span>
+            )}
+          </div>
+
+          {order.dispute.status === 'OPEN' && (
+            <OrderCountdown
+              deadline={order.dispute.sellerDeadline}
+              label="Hạn phản hồi (quá 48h hệ thống tự xử người mua thắng)"
+            />
+          )}
+
+          <div className="space-y-1.5 text-sm">
+            <p className="text-xs text-amber-950">
+              <strong>Lý do:</strong> {dReasonMeta?.label || order.dispute.reason}
+            </p>
+            <p>{order.dispute.description}</p>
+          </div>
+
+          {order.dispute.evidences && order.dispute.evidences.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {order.dispute.evidences.map((ev) => (
+                <a
+                  key={ev.id}
+                  href={ev.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative h-20 w-20 overflow-hidden rounded-lg border border-border bg-white"
+                >
+                  {ev.type === 'VIDEO' ? (
+                    <div className="flex h-full w-full items-center justify-center text-[11px] font-medium text-escrow">
+                      Xem video
+                    </div>
+                  ) : (
+                    <img src={ev.url} alt="" className="h-full w-full object-cover" />
+                  )}
+                  <span className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5 text-center text-[9px] text-white">
+                    {ev.uploaderId === order.buyerId ? 'Người mua' : 'Bạn'}
+                  </span>
+                </a>
+              ))}
+            </div>
+          )}
+
+          {order.dispute.status === 'OPEN' && (
+            <form
+              onSubmit={handleRespondDispute}
+              className="space-y-3 rounded-xl border border-border bg-card p-4"
+            >
+              <h3 className="text-sm font-semibold text-foreground">
+                Phản hồi khiếu nại
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="resp-action">Phương án xử lý</Label>
+                  <Select
+                    value={respAction}
+                    onValueChange={(v) => setRespAction(v as typeof respAction)}
+                  >
+                    <SelectTrigger id="resp-action" className="min-h-[44px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="REJECT">Từ chối & gửi bằng chứng phản bác</SelectItem>
+                      <SelectItem value="PROPOSE_PARTIAL">Đề xuất hoàn một phần</SelectItem>
+                      <SelectItem value="ACCEPT_REFUND">Chấp nhận hoàn tiền 100%</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {respAction === 'PROPOSE_PARTIAL' && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="resp-amount">Số tiền đề xuất hoàn (tối đa {formatVnd(order.total - 1000)})</Label>
+                    <Input
+                      id="resp-amount"
+                      type="number"
+                      min={1000}
+                      max={order.total - 1000}
+                      value={respAmount}
+                      onChange={(e) => setRespAmount(e.target.value)}
+                      placeholder="VD: 100000"
+                      className="min-h-[44px] tabular-price"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="resp-msg">Giải trình gửi Admin & người mua</Label>
+                <Textarea
+                  id="resp-msg"
+                  rows={3}
+                  value={respMsg}
+                  onChange={(e) => setRespMsg(e.target.value)}
+                  placeholder="Trình bày rõ tình trạng sản phẩm trước khi gửi hàng..."
+                  required
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium hover:border-primary">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{uploading ? 'Đang tải...' : 'Thêm bằng chứng phản bác'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,video/mp4"
+                    multiple
+                    className="sr-only"
+                    disabled={uploading || respEvidences.length >= 6}
+                    onChange={(e) => void handleUploadRespEvidence(e.target.files)}
+                  />
+                </label>
+                {respEvidences.map((ev, i) => (
+                  <div key={ev.url + i} className="relative h-12 w-12 overflow-hidden rounded border border-border">
+                    <img src={ev.url} alt="" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setRespEvidences((p) => p.filter((_, idx) => idx !== i))}
+                      className="absolute right-0 top-0 bg-black/60 p-0.5 text-white"
+                      aria-label="Xóa"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <Button type="submit" disabled={submitting || uploading} className="min-h-[44px]">
+                {submitting ? 'Đang gửi...' : 'Gửi phản hồi'}
+              </Button>
+            </form>
+          )}
+
+          {order.dispute.resolution && (
+            <div className="rounded-lg border border-primary/30 bg-white p-3 text-xs">
+              <p className="font-semibold text-primary">Kết luận phân xử</p>
+              <p className="mt-1 text-foreground">{order.dispute.resolution}</p>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Ship Form */}
@@ -458,7 +691,6 @@ export default function SellerOrderDetailPage() {
           </section>
         </div>
 
-        {/* Seller Revenue Breakdown */}
         <section className="h-fit rounded-xl border border-border bg-card p-4 sm:p-5">
           <h2 className="text-sm font-semibold text-foreground">
             Đối soát doanh thu người bán
@@ -491,7 +723,6 @@ export default function SellerOrderDetailPage() {
         </section>
       </div>
 
-      {/* Reject Dialog */}
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
         <DialogContent>
           <DialogHeader>
@@ -523,4 +754,3 @@ export default function SellerOrderDetailPage() {
     </div>
   );
 }
-
