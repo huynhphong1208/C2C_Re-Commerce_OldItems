@@ -28,6 +28,8 @@ export interface OrderPartyView {
 export interface OrderSummaryView {
   id: number;
   code: string;
+  buyerId: number;
+  sellerId: number;
   status: OrderStatus;
   subtotal: number;
   shippingFee: number;
@@ -99,11 +101,26 @@ export interface OrderDetailView extends OrderSummaryView {
   history: OrderHistoryView[];
   dispute: {
     id: number;
+    openedById: number;
     reason: string;
+    description: string;
     status: string;
+    sellerResponse: string | null;
+    sellerProposal: number | null;
+    sellerRespondedAt: string | null;
+    resolution: string | null;
     refundAmount: number | null;
+    sellerDeadline: string;
+    slaDeadline: string;
     createdAt: string;
     resolvedAt: string | null;
+    evidences: Array<{
+      id: number;
+      uploaderId: number;
+      url: string;
+      type: string;
+      createdAt: string;
+    }>;
   } | null;
 }
 

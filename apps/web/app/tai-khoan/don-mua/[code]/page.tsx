@@ -10,12 +10,20 @@ import {
   Package,
   QrCode,
   ShieldCheck,
+  Trash2,
   Truck,
+  Upload,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  DISPUTE_REASON_LABELS,
+  DISPUTE_STATUS_LABELS,
+  type DisputeReason,
+  type DisputeStatus,
+} from '@reloop/shared';
 import { EscrowBadge } from '@/components/order/EscrowBadge';
 import { EscrowStepper } from '@/components/order/EscrowStepper';
 import { OrderCountdown } from '@/components/order/OrderCountdown';
@@ -31,6 +39,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, ApiRequestError } from '@/lib/api';
 import {
@@ -46,6 +62,15 @@ const CARRIER_LABELS: Record<string, string> = {
   MEETUP: 'Gặp trực tiếp / Tự bàn giao',
 };
 
+const DISPUTE_REASONS = Object.entries(DISPUTE_REASON_LABELS) as Array<
+  [DisputeReason, { label: string }]
+>;
+
+interface UploadedEvidence {
+  url: string;
+  type: 'IMAGE' | 'VIDEO';
+}
+
 export default function BuyerOrderDetailPage() {
   const params = useParams<{ code: string }>();
   const searchParams = useSearchParams();
@@ -58,7 +83,11 @@ export default function BuyerOrderDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [disputeNoticeOpen, setDisputeNoticeOpen] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [disputeReason, setDisputeReason] = useState<DisputeReason>('NOT_AS_DESCRIBED');
+  const [disputeDesc, setDisputeDesc] = useState('');
+  const [disputeEvidences, setDisputeEvidences] = useState<UploadedEvidence[]>([]);
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [handoverToken, setHandoverToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -88,10 +117,63 @@ export default function BuyerOrderDetailPage() {
 
   useEffect(() => {
     const token = searchParams.get('handover');
-    if (token) {
-      setHandoverToken(token);
-    }
+    if (token) setHandoverToken(token);
   }, [searchParams]);
+
+  const handleUploadEvidence = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingEvidence(true);
+    try {
+      const next = [...disputeEvidences];
+      for (const file of Array.from(files)) {
+        if (next.length >= 6) break;
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.post<{ url: string }>('/uploads', form);
+        const isVideo = file.type.startsWith('video/');
+        next.push({ url: res.url, type: isVideo ? 'VIDEO' : 'IMAGE' });
+      }
+      setDisputeEvidences(next);
+      toast.success('Đã tải bằng chứng lên thành công');
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : 'Tải file thất bại');
+    } finally {
+      setUploadingEvidence(false);
+    }
+  };
+
+  const handleOpenDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order) return;
+    if (disputeDesc.trim().length < 10) {
+      toast.error('Vui lòng mô tả chi tiết tối thiểu 10 ký tự');
+      return;
+    }
+    if (disputeEvidences.length === 0) {
+      toast.error('Vui lòng đính kèm ít nhất 1 ảnh hoặc video bằng chứng');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await api.post('/disputes', {
+        orderCode: order.code,
+        reason: disputeReason,
+        description: disputeDesc.trim(),
+        evidences: disputeEvidences,
+      });
+      toast.success('Đã mở khiếu nại và đóng băng tiền ký quỹ Escrow.');
+      setDisputeOpen(false);
+      setDisputeDesc('');
+      setDisputeEvidences([]);
+      await loadOrder();
+    } catch (err) {
+      toast.error(
+        err instanceof ApiRequestError ? err.message : 'Mở khiếu nại thất bại',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleCancelOrder = async () => {
     if (!order) return;
@@ -171,6 +253,13 @@ export default function BuyerOrderDetailPage() {
     );
   }
 
+  const dStatusMeta = order.dispute
+    ? DISPUTE_STATUS_LABELS[order.dispute.status as DisputeStatus]
+    : null;
+  const dReasonMeta = order.dispute
+    ? DISPUTE_REASON_LABELS[order.dispute.reason as DisputeReason]
+    : null;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -239,6 +328,99 @@ export default function BuyerOrderDetailPage() {
         />
       )}
 
+      {/* Dispute Summary Card */}
+      {order.dispute && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-700" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-amber-950">
+                Thông tin khiếu nại #{order.dispute.id}
+              </h2>
+            </div>
+            {dStatusMeta && (
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${dStatusMeta.badgeClass}`}
+              >
+                {dStatusMeta.label}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-amber-950">
+            <strong>Lý do:</strong> {dReasonMeta?.label || order.dispute.reason}
+          </p>
+          <p className="text-sm text-foreground">{order.dispute.description}</p>
+
+          {order.dispute.evidences && order.dispute.evidences.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Bằng chứng đã đính kèm ({order.dispute.evidences.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {order.dispute.evidences.map((ev) => (
+                  <a
+                    key={ev.id}
+                    href={ev.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group relative h-20 w-20 overflow-hidden rounded-lg border border-border bg-white"
+                  >
+                    {ev.type === 'VIDEO' ? (
+                      <div className="flex h-full w-full items-center justify-center text-[11px] font-medium text-escrow">
+                        Xem video
+                      </div>
+                    ) : (
+                      <img
+                        src={ev.url}
+                        alt="Bằng chứng khiếu nại"
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                    <span className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5 text-center text-[9px] text-white">
+                      {ev.uploaderId === order.buyerId ? 'Bạn' : 'Người bán'}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {order.dispute.sellerResponse && (
+            <div className="rounded-lg border border-border bg-card p-3 text-xs">
+              <p className="font-semibold text-foreground">
+                Phản hồi từ người bán{' '}
+                {order.dispute.sellerRespondedAt
+                  ? `(${formatDateTimeVN(order.dispute.sellerRespondedAt)})`
+                  : ''}
+              </p>
+              <p className="mt-1 text-muted-foreground">{order.dispute.sellerResponse}</p>
+              {order.dispute.sellerProposal != null && (
+                <p className="mt-1 font-medium text-primary tabular-price">
+                  Đề xuất hoàn tiền: {formatVnd(order.dispute.sellerProposal)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {order.dispute.resolution && (
+            <div className="rounded-lg border border-primary/30 bg-white p-3 text-xs">
+              <p className="font-semibold text-primary">
+                Kết luận phân xử{' '}
+                {order.dispute.resolvedAt
+                  ? `(${formatDateTimeVN(order.dispute.resolvedAt)})`
+                  : ''}
+              </p>
+              <p className="mt-1 text-foreground">{order.dispute.resolution}</p>
+              {order.dispute.refundAmount != null && order.dispute.refundAmount > 0 && (
+                <p className="mt-1 font-bold text-primary tabular-price">
+                  Số tiền đã hoàn về ví: {formatVnd(order.dispute.refundAmount)}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Action panels */}
       {order.status === 'PAID_HELD' && (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -305,14 +487,14 @@ export default function BuyerOrderDetailPage() {
               Hãy kiểm tra kỹ sản phẩm trong 72 giờ
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Chỉ bấm xác nhận hài lòng khi sản phẩm đúng mô tả. Sau khi xác nhận, tiền sẽ được giải ngân cho người bán.
+              Nếu sản phẩm không đúng mô tả, mở khiếu nại kèm bằng chứng để ReLoop Escrow đóng băng tiền và phân xử.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setDisputeNoticeOpen(true)}
+              onClick={() => setDisputeOpen(true)}
               className="min-h-[44px] border-amber-300 text-amber-900 hover:bg-amber-50"
             >
               <AlertTriangle className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -337,7 +519,6 @@ export default function BuyerOrderDetailPage() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
-          {/* Items */}
           <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-foreground">Sản phẩm</h2>
             <div className="mt-3 divide-y divide-border">
@@ -380,7 +561,6 @@ export default function BuyerOrderDetailPage() {
             </div>
           </section>
 
-          {/* Address & Shipment */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -426,7 +606,6 @@ export default function BuyerOrderDetailPage() {
             </section>
           </div>
 
-          {/* Timeline */}
           <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-foreground">Lịch sử trạng thái</h2>
             <ol className="mt-3 space-y-3 border-l-2 border-border pl-4">
@@ -451,7 +630,6 @@ export default function BuyerOrderDetailPage() {
           </section>
         </div>
 
-        {/* Right column: payment breakdown */}
         <div className="space-y-4">
           <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-foreground">
@@ -553,21 +731,104 @@ export default function BuyerOrderDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dispute placeholder modal (implemented in Day 4) */}
-      <Dialog open={disputeNoticeOpen} onOpenChange={setDisputeNoticeOpen}>
-        <DialogContent>
+      {/* Real Dispute Dialog */}
+      <Dialog open={disputeOpen} onOpenChange={setDisputeOpen}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Mở khiếu nại đơn hàng</DialogTitle>
+            <DialogTitle>Mở khiếu nại đơn {order.code}</DialogTitle>
             <DialogDescription>
-              Chức năng nộp khiếu nại kèm ảnh/video bằng chứng và phân xử tranh chấp sẽ được kích hoạt ở Ngày 4 (module Disputes). Tiền ký quỹ của bạn hiện vẫn đang được giữ an toàn tại ReLoop Escrow trong suốt thời gian kiểm hàng 72 giờ.
+              Tiền ký quỹ sẽ lập tức bị đóng băng. Người bán có 48 giờ để phản hồi, sau đó Admin ReLoop sẽ phân xử trong tối đa 5 ngày làm việc.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button onClick={() => setDisputeNoticeOpen(false)}>Đã hiểu</Button>
-          </DialogFooter>
+          <form onSubmit={handleOpenDispute} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="dispute-reason">Lý do khiếu nại</Label>
+              <Select
+                value={disputeReason}
+                onValueChange={(v) => setDisputeReason(v as DisputeReason)}
+              >
+                <SelectTrigger id="dispute-reason" className="min-h-[44px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DISPUTE_REASONS.map(([key, meta]) => (
+                    <SelectItem key={key} value={key}>
+                      {meta.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="dispute-desc">Mô tả vấn đề (tối thiểu 10 ký tự)</Label>
+              <Textarea
+                id="dispute-desc"
+                value={disputeDesc}
+                onChange={(e) => setDisputeDesc(e.target.value)}
+                placeholder="Mô tả chi tiết tình trạng sản phẩm thực tế so với tin đăng..."
+                rows={4}
+                required
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Bằng chứng ảnh/video (bắt buộc ít nhất 1 tệp)</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition hover:border-primary">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{uploadingEvidence ? 'Đang tải...' : 'Tải ảnh / video'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,video/mp4"
+                    multiple
+                    className="sr-only"
+                    disabled={uploadingEvidence || disputeEvidences.length >= 6}
+                    onChange={(e) => void handleUploadEvidence(e.target.files)}
+                  />
+                </label>
+                {disputeEvidences.map((ev, idx) => (
+                  <div
+                    key={ev.url + idx}
+                    className="relative h-14 w-14 overflow-hidden rounded-lg border border-border bg-secondary"
+                  >
+                    {ev.type === 'VIDEO' ? (
+                      <div className="flex h-full w-full items-center justify-center text-[10px] font-medium">
+                        VIDEO
+                      </div>
+                    ) : (
+                      <img src={ev.url} alt="" className="h-full w-full object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDisputeEvidences((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label="Xóa bằng chứng"
+                      className="absolute right-0.5 top-0.5 rounded bg-black/60 p-0.5 text-white hover:bg-black"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDisputeOpen(false)}>
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                disabled={submitting || uploadingEvidence}
+                className="bg-amber-600 text-white hover:bg-amber-700"
+              >
+                {submitting ? 'Đang gửi...' : 'Gửi khiếu nại'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
   );
 }
-

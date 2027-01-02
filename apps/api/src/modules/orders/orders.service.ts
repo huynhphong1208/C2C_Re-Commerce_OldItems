@@ -185,13 +185,10 @@ export class OrdersService {
         escrow: true,
         shipment: true,
         dispute: {
-          select: {
-            id: true,
-            reason: true,
-            status: true,
-            refundAmount: true,
-            createdAt: true,
-            resolvedAt: true,
+          include: {
+            evidences: {
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
         history: {
