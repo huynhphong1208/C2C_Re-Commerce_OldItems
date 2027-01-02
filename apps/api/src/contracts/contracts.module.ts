@@ -1,16 +1,9 @@
 import { Global, Module } from '@nestjs/common';
-import { GREEN_POINT_SERVICE, GreenPointStubService } from './green-points.contract';
-import { SHIPPING_SERVICE, ShippingStubService } from './shipping.contract';
-import { VOUCHER_SERVICE, VoucherStubService } from './voucher.contract';
 
+// Toàn bộ contract thật đã được export @Global() bởi module chủ:
+// - VOUCHER_SERVICE: VouchersModule (TV3)
+// - GREEN_POINT_SERVICE: GreenPointsModule (TV3)
+// - SHIPPING_SERVICE: ShippingModule (TV1)
 @Global()
-@Module({
-  providers: [
-    { provide: VOUCHER_SERVICE, useClass: VoucherStubService },
-    { provide: GREEN_POINT_SERVICE, useClass: GreenPointStubService },
-    { provide: SHIPPING_SERVICE, useClass: ShippingStubService },
-  ],
-  exports: [VOUCHER_SERVICE, GREEN_POINT_SERVICE, SHIPPING_SERVICE],
-})
+@Module({})
 export class ContractsModule {}
-

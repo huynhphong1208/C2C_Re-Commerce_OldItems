@@ -1,5 +1,11 @@
-﻿import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { LedgerController } from './ledger.controller';
+import { LedgerService } from './ledger.service';
 
-@Module({})
+@Global()
+@Module({
+  controllers: [LedgerController],
+  providers: [LedgerService],
+  exports: [LedgerService],
+})
 export class LedgerModule {}
-

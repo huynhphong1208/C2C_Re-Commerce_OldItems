@@ -1,10 +1,12 @@
 import { PrismaClient } from '@prisma/client';
+import { seedMarketing } from './fixtures/marketing';
 import { seedUsers } from './fixtures/users';
 
 const prisma = new PrismaClient();
 
 async function main() {
   await seedUsers(prisma);
+  await seedMarketing(prisma);
 }
 
 main()
@@ -15,4 +17,3 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
-
